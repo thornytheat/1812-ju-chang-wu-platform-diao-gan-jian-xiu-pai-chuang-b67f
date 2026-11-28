@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>班组排练空档排窗 · 吊杆检修</title>
+  <link rel="stylesheet" href="/assets/theme.css">
+  <link rel="stylesheet" href="/assets/crew.css">
+  <script type="module" src="/assets/crew.js"></script>
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div><p class="role">剧院机械主管</p><h1>班组排练空档排窗</h1>
+      <p class="brief">把各班组可用的无排练空档录入工作台，按历史预测误差估算每单占用分钟，在全班预计超时上限内尽量多排；空载未确认单据留在待复核，不占空档。</p></div>
+    <nav aria-label="工作台导航"><a class="anchor" href="/">容量排窗工作台 <span aria-hidden="true">↖</span></a></nav>
+  </header>
+  <form id="crew-controls" class="tools">
+    <label for="overtime-cap">全班预计超时上限（分钟）<input id="overtime-cap" type="number" min="0" max="1000" step="0.5" required></label>
+    <label for="crew-unavailable">停用分区<select id="crew-unavailable"><option value="">无</option></select></label>
+    <button type="submit" id="crew-preview">重算排窗</button>
+    <button type="button" class="secondary" id="crew-issue" disabled>签发排窗</button>
+    <output id="crew-feedback" aria-live="polite">正在加载班组空档</output>
+  </form>
+  <main class="crew-board">
+    <section class="panel" id="crew-metrics" aria-label="排窗指标"></section>
+    <section class="panel" id="crew-gaps"><div class="paneltop"><h2>班组空档与试算占用</h2><span id="board-stamp"></span></div>
+      <div id="gap-columns" class="gap-columns"></div></section>
+    <section class="panel" id="crew-queue"><div class="paneltop"><h2>检修单排窗结果</h2><span id="crew-row-count"></span></div>
+      <div class="queue-tools">
+        <label for="crew-state">处置状态<select id="crew-state"><option value="">全部</option>
+          <option value="manual">待复核</option><option value="scheduled">已排入</option>
+          <option value="waiting">等待空档</option><option value="monitor">持续观测</option>
+          <option value="held">分区暂停</option></select></label></div>
+      <div class="list-head"><span>单据</span><span>试算分钟</span><span>班组 / 空档</span><span>状态</span></div>
+      <div id="crew-rows" class="rows" aria-label="排窗单据"></div></section>
+    <section class="panel" id="crew-error"><div class="paneltop"><h2>历史预测误差估算</h2></div><div id="error-contents"></div></section>
+  </main>
+  <footer><span id="crew-data-stamp"></span><a href="/docs">接口文档</a></footer>
+</div>
+<dialog id="crew-sign-dialog" aria-labelledby="crew-sign-title"><form id="crew-sign-form">
+  <h2 id="crew-sign-title">签发排窗</h2><p id="crew-sign-summary"></p>
+  <label for="crew-operator">签发人<input id="crew-operator" required maxlength="64" autocomplete="name"></label>
+  <div class="dialog-actions"><button type="button" class="secondary" id="crew-cancel">取消</button><button type="submit" id="crew-confirm">确认签发</button></div>
+  <p id="crew-sign-error" role="status"></p>
+</form></dialog>
+</body>
+</html>

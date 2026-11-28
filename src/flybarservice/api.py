@@ -8,12 +8,13 @@ from fastapi.responses import HTMLResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .workflow import Session,flybar_DEFAULT_INPUT,flybar_DEFAULT_CLOCK
+from .workflow import Session,flybar_DEFAULT_INPUT,flybar_DEFAULT_CLOCK,flybar_DEFAULT_BOARD
 from .profile import flybar_TITLE,flybar_ROLE,flybar_DOCUMENT,flybar_OUTCOME,flybar_UNIT,flybar_ACTION,flybar_HOLD,flybar_BASE_CAPACITY,flybar_CAPACITY_LABEL,flybar_AREA_NAMES,flybar_BRIEF
+from .crew_windows import flybar_OVERTIME_CAP
 from .rigging_protocol.service import flybar_ReceiptStore, flybar_export_plan, flybar_verify_receipt_chain, flybar_signed_batch_totals, flybar_signed_review_queue
 from .rigging_protocol.contracts import flybar_ReplayConflict, flybar_StalePlan
 
-app = FastAPI(title=flybar_TITLE,description=flybar_BRIEF,version='1.0.0')
+app = FastAPI(title=flybar_TITLE,description=flybar_BRIEF,version='1.1.0')
 flybar_WEB = Path(__file__).with_name('web')
 app.mount('/assets',StaticFiles(directory=flybar_WEB),name='assets')
 
@@ -27,16 +28,28 @@ class flybar_Issue(flybar_Scenario):
     operator: str = Field(min_length=1,max_length=64)
     expected_revision: int = Field(ge=0)
 
+class flybar_CrewScenario(BaseModel):
+    overtime_cap: float = Field(default=flybar_OVERTIME_CAP, ge=0, le=1000)
+    unavailable: list[str] = Field(default_factory=list, max_length=3)
+
+class flybar_CrewIssue(flybar_CrewScenario):
+    fingerprint: str = Field(min_length=64,max_length=64)
+    key: str = Field(min_length=4,max_length=96)
+    operator: str = Field(min_length=1,max_length=64)
+    expected_revision: int = Field(ge=0)
+
 @lru_cache(maxsize=3)
-def flybar_from_disk(source,clock,source_mtime,clock_mtime):
-    return Session(source,clock)
+def flybar_from_disk(source,clock,board,source_mtime,clock_mtime,board_mtime):
+    return Session(source,clock,board)
 
 
 def current():
     try:
         source = Path(os.environ.get('BATCH_SOURCE',flybar_DEFAULT_INPUT))
         clock = Path(os.environ.get('BATCH_CLOCK',flybar_DEFAULT_CLOCK))
-        return flybar_from_disk(source,clock,source.stat().st_mtime_ns,clock.stat().st_mtime_ns)
+        board = Path(os.environ.get('CREW_BOARD',flybar_DEFAULT_BOARD))
+        return flybar_from_disk(source,clock,board,source.stat().st_mtime_ns,
+                                clock.stat().st_mtime_ns,board.stat().st_mtime_ns)
     except (OSError,ValueError) as flybar_error:
         raise HTTPException(status_code=422,detail=str(flybar_error)) from flybar_error
 
@@ -56,6 +69,10 @@ def flybar_preview(session,scenario):
 @app.get('/',response_class=HTMLResponse,include_in_schema=False)
 def flybar_workbench():
     return (flybar_WEB/'index.html').read_text(encoding='utf-8')
+
+@app.get('/crew',response_class=HTMLResponse,include_in_schema=False)
+def flybar_crew_workbench():
+    return (flybar_WEB/'crew.html').read_text(encoding='utf-8')
 
 @app.get('/health')
 def flybar_health():
@@ -145,3 +162,37 @@ def flybar_signed_revision(revision:int):
     if flybar_result is None:
         raise HTTPException(status_code=404,detail='签发版本不存在')
     return flybar_result.public()
+
+
+def flybar_crew_preview(session,scenario):
+    try:
+        return session.crew_document(scenario.overtime_cap,scenario.unavailable)
+    except ValueError as flybar_error:
+        raise HTTPException(status_code=422,detail=str(flybar_error)) from flybar_error
+
+@app.get('/api/crew/board')
+def flybar_crew_board():
+    session = current()
+    return {'board':session.board.public(),'evidence':session.crew_evidence(),
+            'overtime_cap_default':flybar_OVERTIME_CAP}
+
+@app.post('/api/crew/preview')
+def flybar_crew_scenario(request:flybar_CrewScenario):
+    session = current()
+    report = flybar_crew_preview(session,request)
+    return {'report':report}
+
+@app.post('/api/crew/issue')
+def flybar_crew_issue(request:flybar_CrewIssue):
+    report = flybar_crew_preview(current(),request)
+    if not report['invariants']['healthy']:
+        raise HTTPException(status_code=422,detail='排窗不变量校验未通过：'+'、'.join(report['invariants']['violations']))
+    if report['fingerprint']!=request.fingerprint:
+        raise HTTPException(status_code=409,detail='上游排练表或试算已变更，请重算后签发')
+    try:
+        flybar_entry,flybar_created = flybar_storage().publish(request.key,request.operator,request.expected_revision,report)
+    except (flybar_StalePlan,flybar_ReplayConflict) as flybar_error:
+        raise HTTPException(status_code=409,detail=str(flybar_error)) from flybar_error
+    except ValueError as flybar_error:
+        raise HTTPException(status_code=422,detail=str(flybar_error)) from flybar_error
+    return JSONResponse(flybar_entry.public(),status_code=201 if flybar_created else 200)

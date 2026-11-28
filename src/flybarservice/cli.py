@@ -1,8 +1,9 @@
 import argparse
 import json
 from pathlib import Path
-from .workflow import Session,flybar_DEFAULT_INPUT,flybar_DEFAULT_CLOCK
+from .workflow import Session,flybar_DEFAULT_INPUT,flybar_DEFAULT_CLOCK,flybar_DEFAULT_BOARD
 from .profile import flybar_BASE_CAPACITY
+from .crew_windows import flybar_OVERTIME_CAP
 from .rigging_protocol.service import flybar_export_plan
 
 
@@ -10,6 +11,7 @@ def flybar_main(arguments=None):
     flybar_command = argparse.ArgumentParser(description='业务单据复演')
     flybar_command.add_argument('--source',type=Path,default=flybar_DEFAULT_INPUT)
     flybar_command.add_argument('--clock',type=Path,default=flybar_DEFAULT_CLOCK)
+    flybar_command.add_argument('--board',type=Path,default=flybar_DEFAULT_BOARD)
     flybar_actions = flybar_command.add_subparsers(dest='command',required=True)
     for name in ('evidence','rejections'):
         flybar_actions.add_parser(name)
@@ -19,11 +21,14 @@ def flybar_main(arguments=None):
         flybar_task.add_argument('--unavailable',action='append',default=[])
         if name=='export':
             flybar_task.add_argument('destination',type=Path)
+    flybar_crew = flybar_actions.add_parser('crew-plan')
+    flybar_crew.add_argument('--overtime-cap',type=float,default=flybar_OVERTIME_CAP)
+    flybar_crew.add_argument('--unavailable',action='append',default=[])
     flybar_detail = flybar_actions.add_parser('record')
     flybar_detail.add_argument('reference')
     flybar_config = flybar_command.parse_args(arguments)
     try:
-        session = Session(flybar_config.source,flybar_config.clock)
+        session = Session(flybar_config.source,flybar_config.clock,flybar_config.board)
         if flybar_config.command=='evidence':
             report=session.evidence()
         elif flybar_config.command=='rejections':
@@ -34,6 +39,8 @@ def flybar_main(arguments=None):
             report=session.document(flybar_config.capacity,flybar_config.unavailable)
         elif flybar_config.command=='compare':
             report=session.difference(flybar_config.capacity,flybar_config.unavailable)
+        elif flybar_config.command=='crew-plan':
+            report=session.crew_document(flybar_config.overtime_cap,flybar_config.unavailable)
         else:
             key,plan,_=session.preview(flybar_config.capacity,flybar_config.unavailable)
             flybar_export=flybar_export_plan(plan,key)
